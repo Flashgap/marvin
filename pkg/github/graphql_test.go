@@ -93,3 +93,40 @@ var _ = Describe("ListOpenPRsWithReviewers", func() {
 		}))
 	})
 })
+
+var _ = Describe("ListBusyMembers", func() {
+	It("returns the busy members of the repository's organization, across pages, leaving out expired statuses", func(ctx context.Context) {
+		var bodies []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			bodies = append(bodies, string(b))
+			w.Header().Set("Content-Type", "application/json")
+			if len(bodies) == 1 {
+				_, _ = w.Write([]byte(`{"data":{"organization":{"memberStatuses":{"nodes":[
+					{"user":{"login":"alice"},"indicatesLimitedAvailability":true,"expiresAt":null},
+					{"user":{"login":"bob"},"indicatesLimitedAvailability":false,"expiresAt":null},
+					{"user":{"login":"carol"},"indicatesLimitedAvailability":true,"expiresAt":"2000-01-01T00:00:00Z"}
+				],"pageInfo":{"hasNextPage":true,"endCursor":"page2"}}}}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"organization":{"memberStatuses":{"nodes":[
+				{"user":{"login":"dave"},"indicatesLimitedAvailability":true,"expiresAt":"2999-01-01T00:00:00Z"}
+			],"pageInfo":{"hasNextPage":false,"endCursor":"page3"}}}}}`))
+		}))
+		DeferCleanup(server.Close)
+
+		c := &client{graphql: graphql.NewClient(server.URL, server.Client())}
+		webhook := &gogithub.PullRequestEvent{Repo: &gogithub.Repository{
+			Name:  gogithub.Ptr("backend"),
+			Owner: &gogithub.User{Login: gogithub.Ptr("hector-finance")},
+		}}
+
+		busy, err := c.ListBusyMembers(ctx, webhook)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(busy).To(Equal(map[string]struct{}{"alice": {}, "dave": {}}))
+		Expect(bodies).To(HaveLen(2))
+		Expect(bodies[0]).To(ContainSubstring(`"org":"hector-finance"`))
+		Expect(bodies[0]).To(ContainSubstring(`"cursor":null`))
+		Expect(bodies[1]).To(ContainSubstring(`"cursor":"page2"`))
+	})
+})

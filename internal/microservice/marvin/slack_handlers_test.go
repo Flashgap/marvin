@@ -147,9 +147,9 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 		return reviewload.PullRequest{Number: number, URL: fmt.Sprintf("https://github.com/hector-finance/%s/pull/%d", repo, number)}
 	}
 
-	It("lists reviewers in a table with links to their PRs", func() {
+	It("lists reviewers in a table with links to their PRs, marking busy ones", func() {
 		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "backend").Return(backend, []reviewload.Reviewer{
-			{Login: "0rax", Score: 90, PRs: []reviewload.PullRequest{pr("backend", 320)}},
+			{Login: "0rax", Score: 90, PRs: []reviewload.PullRequest{pr("backend", 320)}, Busy: true},
 			{Login: "lebascou", Score: 154, PRs: []reviewload.PullRequest{pr("backend", 371), pr("backend", 373)}},
 		}, nil)
 
@@ -169,7 +169,7 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 			"rows": [
 				[{"type": "raw_text", "text": "Reviewer"}, {"type": "raw_text", "text": "Score"}, {"type": "raw_text", "text": "PRs"}],
 				[
-					{"type": "raw_text", "text": "0rax"},
+					{"type": "raw_text", "text": "0rax ⛔️"},
 					{"type": "raw_text", "text": "90"},
 					{"type": "rich_text", "elements": [{"type": "rich_text_section", "elements": [
 						{"type": "link", "url": "https://github.com/hector-finance/backend/pull/320", "text": "#320"}

@@ -115,6 +115,23 @@ var _ = Describe("RepoConfigProvider", func() {
 		Expect(cfg.StickyStackReviewers).To(BeTrue())
 	})
 
+	It("enables SkipBusyReviewers from the skip_busy_reviewers feature, and leaves it off otherwise", func() {
+		expectListInstalledRepos()
+		mockGithub.EXPECT().
+			GetFileContent(gomock.Any(), gomock.Any(), marvin.RepoConfigFileName, defaultBranch).
+			Return("features: [auto_review_assign, skip_busy_reviewers]", &gogithub.Response{}, nil).
+			Times(1)
+
+		provider := marvin.NewRepoConfigProvider(mockGithub, config.Marvin{})
+		provider.Start(context.Background(), 0)
+
+		cfg, warning := provider.Get(webhook)
+		Expect(warning).To(BeNil())
+		Expect(cfg.AutoReviewAssign).To(BeTrue())
+		Expect(cfg.SkipBusyReviewers).To(BeTrue())
+		Expect(cfg.StickyStackReviewers).To(BeFalse())
+	})
+
 	It("enables RequireAIReview and carries the default AI reviewer logins plus the configured ones", func() {
 		expectListInstalledRepos()
 		mockGithub.EXPECT().

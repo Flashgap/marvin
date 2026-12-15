@@ -95,7 +95,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 					return pr, nil, nil
 				})
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team", "data-team"}, false)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team", "data-team"}, false, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -131,7 +131,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("clem")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -144,7 +144,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("maxime")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -158,7 +158,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("clem")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -171,7 +171,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("maxime")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -186,7 +186,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("maxime")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -198,7 +198,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("maxime")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -211,7 +211,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			)
 			expectRequested("clem", "alice", "bob")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -220,7 +220,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			mockClient.EXPECT().ListStackLayers(gomock.Any(), event, prNumber).Return(nil, errors.New("boom"))
 			expectRequested("alice")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -229,7 +229,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			// No ListStackLayers expectation: the strict mock fails the spec if the stack is read
 			expectRequested("alice")
 
-			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false)
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, false)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(ok).To(BeTrue())
 		})
@@ -246,7 +246,7 @@ var _ = Describe("FindAndAssignReviewers", func() {
 				return pr, nil, nil
 			})
 
-		ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false)
+		ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, false)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(ok).To(BeTrue())
 	})
@@ -259,8 +259,83 @@ var _ = Describe("FindAndAssignReviewers", func() {
 			Return([]*gogithub.User{member("alice"), member("bob")}, nil, nil)
 		mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"alice"}).Return(pr, nil, nil)
 
-		ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true)
+		ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, false)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(ok).To(BeTrue())
+	})
+
+	When("busy reviewers are skipped", func() {
+		busy := func(logins ...string) {
+			set := make(map[string]struct{}, len(logins))
+			for _, login := range logins {
+				set[login] = struct{}{}
+			}
+			mockClient.EXPECT().ListBusyMembers(gomock.Any(), event).Return(set, nil)
+		}
+
+		BeforeEach(func() {
+			// Review load: alice is the least loaded, then bob, then carol
+			for login, load := range map[string]int{"alice": 0, "bob": 10, "carol": 20} {
+				openPRs = append(openPRs, pkggithub.OpenPRReviewLoad{Number: 1, Additions: load, Reviewers: map[string]struct{}{login: {}}})
+			}
+			mockClient.EXPECT().ListTeamMembers(gomock.Any(), event, "backend-team", gomock.Any()).
+				Return([]*gogithub.User{member("alice"), member("bob"), member("carol")}, nil, nil)
+		})
+
+		It("requests the least loaded member who isn't busy", func(ctx SpecContext) {
+			requiredReview = 1
+			busy("alice")
+			mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"bob"}).Return(pr, nil, nil)
+
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+		})
+
+		It("keeps counting a busy member who is already reviewing", func(ctx SpecContext) {
+			requiredReview = 2
+			currentReviewers = []*gogithub.User{member("alice")}
+			busy("alice")
+			mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"bob"}).Return(pr, nil, nil)
+
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+		})
+
+		It("requests who it can and reports failure when too many members are busy", func(ctx SpecContext) {
+			requiredReview = 2
+			busy("alice", "bob")
+			mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"carol"}).Return(pr, nil, nil)
+
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeFalse())
+		})
+
+		It("skips nobody when the statuses can't be read", func(ctx SpecContext) {
+			requiredReview = 1
+			mockClient.EXPECT().ListBusyMembers(gomock.Any(), event).Return(nil, errors.New("boom"))
+			mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"alice"}).Return(pr, nil, nil)
+
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, false, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+		})
+
+		It("doesn't keep a busy reviewer of the stack", func(ctx SpecContext) {
+			requiredReview = 1
+			pr.Stack = &gogithub.PullRequestStack{Number: utils.Ptr(15), Position: utils.Ptr(2), Size: utils.Ptr(2)}
+			mockClient.EXPECT().ListStackLayers(gomock.Any(), event, prNumber).Return([]pkggithub.StackLayer{
+				{Number: 76, Position: 1, Reviewers: []string{"carol"}},
+				{Number: prNumber, Position: 2},
+			}, nil)
+			busy("carol")
+			mockClient.EXPECT().RequestReviewers(gomock.Any(), event, prNumber, []string{"alice"}).Return(pr, nil, nil)
+
+			ok, err := svc.FindAndAssignReviewers(ctx, event, pr, []string{"backend-team"}, true, true)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(ok).To(BeTrue())
+		})
 	})
 })

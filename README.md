@@ -36,6 +36,7 @@ and a repository with no `.marvin.yaml` has Marvin fully disabled on it.
 | `auto_review_assign` | Requests reviewers from a configured team when the *Ready for review* label is added |
 | `path_labels` | Labels the PR from the files it changes, using the `label` of each matching `reviewers.rules` entry |
 | `sticky_stack_reviewers` | On a stacked PR, makes `auto_review_assign` keep the reviewers of the nearest layer of the stack before falling back to review load |
+| `skip_busy_reviewers` | Makes `auto_review_assign` never request a team member whose GitHub status is set to *Busy* |
 | `auto_approve` | Adds the *Approved* label and removes *Ready for review* once enough approvals are in |
 | `auto_changes_required` | Adds the *Changes required* label and notifies via Slack when a review requests changes; removes it and re-requests the affected human reviewers when *Ready for review* is re-applied |
 | `require_ai_review` | Blocks `auto_review_assign` until a recognized AI reviewer (CodeRabbit, Graphite, etc.) has reviewed the PR at least once, or reported completion via a success commit status or check run; reverts to *Work in progress* and comments if triggered early |
@@ -599,6 +600,26 @@ with layer 1 reviewed by Maxime and layer 2 by Clem, layer 3 gets Clem.
 
 Only GitHub's native stacks (e.g. created with `gh stack`) are detected. Has no effect unless
 `auto_review_assign` is also enabled.
+
+### `skip_busy_reviewers`
+
+Keeps reviews away from people who are on vacation or otherwise unavailable. When
+`auto_review_assign` picks reviewers, Marvin reads the [GitHub statuses](https://docs.github.com/en/account-and-profile/tutorials/personalize-your-profile#setting-a-status)
+of the members of the organization owning the repository, in one query, and leaves out everyone who
+ticked **Busy** in theirs. To be skipped, set a status, tick *Busy*, and optionally pick when it
+clears itself.
+
+- Only the *Busy* checkbox counts: a status message or emoji alone (🌴, "OOO") doesn't.
+- Busy members are only kept from new requests. One already reviewing the PR stays, and still
+  counts towards the required reviewers.
+- Busy members are skipped by `sticky_stack_reviewers` too: the slot falls back to review load.
+- When too few members are left to satisfy the branch, Marvin requests those it can and comments
+  on the PR, as it does whenever it can't find enough reviewers, mentioning busy members were left out.
+- If the statuses can't be read (for example a status only visible to the organization, or the app
+  lacking the organization *Members* read permission), Marvin logs a warning and skips nobody.
+
+Has no effect unless `auto_review_assign` is also enabled. Whatever the feature, `/review-load` marks
+busy reviewers with ⛔️.
 
 ### `path_labels`
 

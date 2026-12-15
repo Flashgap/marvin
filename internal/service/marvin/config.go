@@ -61,6 +61,7 @@ type GitHubRepositoryConfiguration struct {
 	AutoCapReport          bool
 	RequireAIReview        bool
 	StickyStackReviewers   bool
+	SkipBusyReviewers      bool
 	AIReviewerLogins       []string
 	AIReviewStatusContexts []string
 	GithubToSlack          map[string]string
@@ -84,6 +85,10 @@ func withAutoReviewAssign(c *GitHubRepositoryConfiguration) {
 
 func withStickyStackReviewers(c *GitHubRepositoryConfiguration) {
 	c.StickyStackReviewers = true
+}
+
+func withSkipBusyReviewers(c *GitHubRepositoryConfiguration) {
+	c.SkipBusyReviewers = true
 }
 
 func withAutoDraftLabels(c *GitHubRepositoryConfiguration) {
@@ -150,6 +155,7 @@ var configToFunc = map[string]optionFunc{
 	"auto_merge":             withAutoMerge,
 	"auto_review_assign":     withAutoReviewAssign,
 	"sticky_stack_reviewers": withStickyStackReviewers,
+	"skip_busy_reviewers":    withSkipBusyReviewers,
 	"auto_draft_labels":      withAutoDraftLabels,
 	"path_labels":            withPathLabels,
 	"update_title":           withUpdateTitle,

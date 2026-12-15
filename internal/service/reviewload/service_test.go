@@ -70,12 +70,18 @@ var _ = Describe("RepoReviewLoad", func() {
 					}, nil
 				})
 
+			mockClient.EXPECT().ListBusyMembers(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ any, webhook pkggithub.RepoSenderGetter) (map[string]struct{}, error) {
+					Expect(webhook.GetRepo()).To(Equal(backend))
+					return map[string]struct{}{"Jane": {}, "notReviewing": {}}, nil
+				})
+
 			repo, reviewers, err := svc.RepoReviewLoad(ctx, name)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(repo).To(Equal(backend))
 			Expect(reviewers).To(Equal([]reviewload.Reviewer{
 				{Login: "leoregino", Score: 153, PRs: []reviewload.PullRequest{pr("backend", 373)}},
-				{Login: "Jane", Score: 154, PRs: []reviewload.PullRequest{pr("backend", 371), pr("backend", 373)}},
+				{Login: "Jane", Score: 154, PRs: []reviewload.PullRequest{pr("backend", 371), pr("backend", 373)}, Busy: true},
 			}))
 		},
 		Entry("by name, ignoring case", "Backend"),
@@ -93,6 +99,19 @@ var _ = Describe("RepoReviewLoad", func() {
 		Entry("no name", ""),
 		Entry("unknown name", "frontend"),
 	)
+
+	It("flags nobody as busy when the statuses can't be read", func(ctx SpecContext) {
+		mockClient.EXPECT().ListOpenPRsWithReviewers(gomock.Any(), gomock.Any()).Return([]pkggithub.OpenPRReviewLoad{
+			{Number: 373, Additions: 153, Reviewers: map[string]struct{}{"Jane": {}}},
+		}, nil)
+		mockClient.EXPECT().ListBusyMembers(gomock.Any(), gomock.Any()).Return(nil, errors.New("boom"))
+
+		_, reviewers, err := svc.RepoReviewLoad(ctx, "backend")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(reviewers).To(Equal([]reviewload.Reviewer{
+			{Login: "Jane", Score: 153, PRs: []reviewload.PullRequest{pr("backend", 373)}},
+		}))
+	})
 
 	It("surfaces GitHub errors", func(ctx SpecContext) {
 		mockClient.EXPECT().ListOpenPRsWithReviewers(gomock.Any(), gomock.Any()).Return(nil, errors.New("boom"))
@@ -136,13 +155,17 @@ var _ = Describe("ReviewLoad", func() {
 				return loads[webhook.GetRepo().GetName()], nil
 			})
 
+		// Both repositories belong to hector-finance: its statuses are read once
+		mockClient.EXPECT().ListBusyMembers(gomock.Any(), gomock.Any()).Times(1).
+			Return(map[string]struct{}{"Jane": {}}, nil)
+
 		Expect(svc.ReviewLoad(ctx)).To(Equal([]reviewload.RepositoryReviewers{
 			{Repo: backend, Reviewers: []reviewload.Reviewer{
-				{Login: "Jane", Score: 100, PRs: []reviewload.PullRequest{pr("backend", 373)}},
+				{Login: "Jane", Score: 100, PRs: []reviewload.PullRequest{pr("backend", 373)}, Busy: true},
 				{Login: "leoregino", Score: 100, PRs: []reviewload.PullRequest{pr("backend", 373)}},
 			}},
 			{Repo: marvinRepo, Reviewers: []reviewload.Reviewer{
-				{Login: "Jane", Score: 55, PRs: []reviewload.PullRequest{pr("marvin", 18), pr("marvin", 20)}},
+				{Login: "Jane", Score: 55, PRs: []reviewload.PullRequest{pr("marvin", 18), pr("marvin", 20)}, Busy: true},
 			}},
 		}))
 	})

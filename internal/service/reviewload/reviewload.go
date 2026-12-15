@@ -14,11 +14,13 @@ import (
 // Service ranks reviewers by review load.
 type Service interface {
 	// RepoReviewLoad ranks everyone reviewing an open PR of the installed repository matching name, by
-	// name or full name ignoring case. It returns an *UnknownRepositoryError when none matches.
+	// name or full name ignoring case, flagging those whose GitHub status is set to Busy. It returns an
+	// *UnknownRepositoryError when none matches.
 	RepoReviewLoad(ctx context.Context, name string) (*gogithub.Repository, []Reviewer, error)
 
 	// ReviewLoad ranks, for each non-archived installed repository someone is reviewing an open PR of,
-	// its reviewers by their review load in that repository. Repositories are sorted by name.
+	// its reviewers by their review load in that repository, flagging those whose GitHub status is set to
+	// Busy. Repositories are sorted by name.
 	ReviewLoad(ctx context.Context) ([]RepositoryReviewers, error)
 
 	// Rank scores reviewers of the repository's open PRs by review load, lowest first, ties broken by
@@ -43,6 +45,7 @@ type Reviewer struct {
 	Login string
 	Score int
 	PRs   []PullRequest // Open PRs making up Score, sorted by number
+	Busy  bool          // GitHub status set to Busy. Only RepoReviewLoad and ReviewLoad fill it in
 }
 
 // RepositoryReviewers is a repository with its reviewers ranked by review load in it.

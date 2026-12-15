@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.10.0]
+
+### Added
+
+- **`skip_busy_reviewers` feature**: `auto_review_assign` no longer requests a team member whose
+  GitHub status is set to *Busy*, e.g. while on vacation. Statuses are read in one query for the
+  organization owning the repository. A busy member already reviewing still counts; when too few
+  members are left, Marvin comments on the PR as before, mentioning busy members were left out. If
+  the statuses can't be read, nobody is skipped. Opt-in per repository via `.marvin.yaml`'s
+  `features`.
+- `/review-load` marks reviewers whose GitHub status is set to *Busy* with ⛔️.
+
 ## [2.9.1] — 2026-11-05
 
 ### Fixed

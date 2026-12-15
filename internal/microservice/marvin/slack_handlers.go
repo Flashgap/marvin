@@ -116,8 +116,12 @@ func reviewLoadMessage(scope string, repos []reviewload.RepositoryReviewers, rep
 				links = append(links, slack.NewRichTextSectionLinkElement(pr.URL, fmt.Sprintf("#%d", pr.Number), nil))
 			}
 
+			login := r.Login
+			if r.Busy {
+				login += " ⛔️"
+			}
 			row := []slack.TableCell{
-				slack.NewTableRawTextCell(r.Login),
+				slack.NewTableRawTextCell(login),
 				slack.NewTableRawTextCell(strconv.Itoa(r.Score)),
 				slack.NewTableRichTextCell(slack.NewRichTextSection(links...)),
 			}

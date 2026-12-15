@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/shurcooL/graphql"
 )
@@ -203,4 +204,54 @@ func (h *client) ListStackLayers(ctx context.Context, webhook RepoSenderGetter, 
 	}
 
 	return layers, nil
+}
+
+type memberStatusesQuery struct {
+	Organization struct {
+		MemberStatuses struct {
+			Nodes []struct {
+				User                         userLogin
+				IndicatesLimitedAvailability graphql.Boolean
+				ExpiresAt                    *time.Time
+			}
+			PageInfo struct {
+				HasNextPage graphql.Boolean
+				EndCursor   graphql.String
+			}
+		} `graphql:"memberStatuses(first: 100, after: $cursor)"`
+	} `graphql:"organization(login: $org)"`
+}
+
+// ListBusyMembers returns the logins of the members of the organization owning the repository whose GitHub
+// status is set to Busy and hasn't expired. It's one query for the whole organization, unless more than 100
+// of its members have a status set: GitHub only returns the statuses of the members who set one.
+func (h *client) ListBusyMembers(ctx context.Context, webhook RepoSenderGetter) (map[string]struct{}, error) {
+	variables := map[string]any{
+		"org":    graphql.String(webhook.GetRepo().GetOwner().GetLogin()),
+		"cursor": (*graphql.String)(nil),
+	}
+
+	now := time.Now()
+	busy := make(map[string]struct{})
+	for {
+		var query memberStatusesQuery
+		if err := h.graphql.Query(ctx, &query, variables); err != nil {
+			return nil, fmt.Errorf("error performing graphQL query: %w", err)
+		}
+
+		statuses := query.Organization.MemberStatuses
+		for _, status := range statuses.Nodes {
+			login := string(status.User.Login)
+			// GitHub clears expired statuses on its own schedule: don't trust one past its expiry
+			expired := status.ExpiresAt != nil && !status.ExpiresAt.After(now)
+			if login != "" && bool(status.IndicatesLimitedAvailability) && !expired {
+				busy[login] = struct{}{}
+			}
+		}
+
+		if !statuses.PageInfo.HasNextPage {
+			return busy, nil
+		}
+		variables["cursor"] = graphql.NewString(statuses.PageInfo.EndCursor)
+	}
 }
