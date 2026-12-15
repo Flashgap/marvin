@@ -44,6 +44,7 @@ Check the merge box at the bottom of the PR for the exact reason, then re-apply 
 	commentCheckTimeSpent         = "Hey @%s, you added the merge label but you might forgot to update the time spent. Please take a look at it."
 	commentErrorsToFix            = "Hey @%s, thanks for your PR! It contains some errors to fix:\n %s"
 	commentNotEnoughReviewers     = "Hey @%s, I didn't find enough reviewers for your PR. Please take a look at it!"
+	commentBusyReviewersSkipped   = "Team members whose GitHub status is set to *Busy* were left out."
 	commentRequireAIReview        = "Hey @%s, this repository requires an AI review before a human reviewer is assigned. Please request an AI review and wait for it to complete on the latest commit, then re-apply the *Ready for review* label."
 	commentReadyToMerge           = "Hey @%s, your PR is ready to be merged."
 	commentInvalidTitle           = "Invalid PR title, should contain Linear ticket and Linear ticket should be in PR"
@@ -245,7 +246,7 @@ func (s *service) handleDraftTransition(ctx context.Context, event *gogithub.Pul
 			if err != nil {
 				return true, err
 			}
-			if _, err := s.githubService.FindAndAssignReviewers(ctx, event, pr, reviewTeams, config.StickyStackReviewers); err != nil {
+			if _, err := s.githubService.FindAndAssignReviewers(ctx, event, pr, reviewTeams, config.StickyStackReviewers, config.SkipBusyReviewers); err != nil {
 				return true, err
 			}
 		}
@@ -601,7 +602,7 @@ func (s *service) labelActions(ctx context.Context, webhook pkggithub.RepoSender
 					return err
 				}
 
-				success, err := s.githubService.FindAndAssignReviewers(ctx, webhook, pr, reviewTeams, config.StickyStackReviewers)
+				success, err := s.githubService.FindAndAssignReviewers(ctx, webhook, pr, reviewTeams, config.StickyStackReviewers, config.SkipBusyReviewers)
 				if err != nil {
 					return err
 				}
@@ -609,7 +610,7 @@ func (s *service) labelActions(ctx context.Context, webhook pkggithub.RepoSender
 					log.Info("didn't get enough reviewers to request")
 					if _, _, err := s.githubService.CreatePRComment(ctx, webhook, pr.GetNumber(), &gogithub.IssueComment{
 						Body: utils.Ptr(
-							fmt.Sprintf(commentNotEnoughReviewers, webhook.GetSender().GetLogin()),
+							notEnoughReviewersComment(webhook.GetSender().GetLogin(), config),
 						),
 					}); err != nil {
 						return fmt.Errorf("cannot add comment to ask for reviewers: %w", err)
@@ -635,7 +636,7 @@ func (s *service) labelActions(ctx context.Context, webhook pkggithub.RepoSender
 			return err
 		}
 
-		success, err := s.githubService.FindAndAssignReviewers(ctx, webhook, pr, reviewTeams, config.StickyStackReviewers)
+		success, err := s.githubService.FindAndAssignReviewers(ctx, webhook, pr, reviewTeams, config.StickyStackReviewers, config.SkipBusyReviewers)
 		if err != nil {
 			return err
 		}
@@ -643,7 +644,7 @@ func (s *service) labelActions(ctx context.Context, webhook pkggithub.RepoSender
 			log.Info("didn't get enough reviewers to request")
 			if _, _, err := s.githubService.CreatePRComment(ctx, webhook, pr.GetNumber(), &gogithub.IssueComment{
 				Body: utils.Ptr(
-					fmt.Sprintf(commentNotEnoughReviewers, webhook.GetSender().GetLogin()),
+					notEnoughReviewersComment(webhook.GetSender().GetLogin(), config),
 				),
 			}); err != nil {
 				return fmt.Errorf("cannot add comment to ask for reviewers: %w", err)
@@ -1110,4 +1111,15 @@ func (s *service) reportCapitalization(ctx context.Context, pr *gogithub.PullReq
 	}
 
 	return s.jiraService.DoCapReportWorkflow(ctx, issueLinearToJira(issue), parsedPRContent.TimeSpent)
+}
+
+// notEnoughReviewersComment asks login to find reviewers for their PR, telling them when busy team members
+// may be why there weren't enough.
+func notEnoughReviewersComment(login string, config *GitHubRepositoryConfiguration) string {
+	comment := fmt.Sprintf(commentNotEnoughReviewers, login)
+	if config.SkipBusyReviewers {
+		comment += " " + commentBusyReviewersSkipped
+	}
+
+	return comment
 }

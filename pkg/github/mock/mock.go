@@ -298,6 +298,21 @@ func (mr *MockClientMockRecorder) GetTree(ctx, webhook, sha, recursive any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetTree", reflect.TypeOf((*MockClient)(nil).GetTree), ctx, webhook, sha, recursive)
 }
 
+// ListBusyMembers mocks base method.
+func (m *MockClient) ListBusyMembers(ctx context.Context, webhook github.RepoSenderGetter) (map[string]struct{}, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListBusyMembers", ctx, webhook)
+	ret0, _ := ret[0].(map[string]struct{})
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListBusyMembers indicates an expected call of ListBusyMembers.
+func (mr *MockClientMockRecorder) ListBusyMembers(ctx, webhook any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListBusyMembers", reflect.TypeOf((*MockClient)(nil).ListBusyMembers), ctx, webhook)
+}
+
 // ListCheckRunsForRef mocks base method.
 func (m *MockClient) ListCheckRunsForRef(ctx context.Context, webhook github.RepoSenderGetter, ref string, opts *github0.ListCheckRunsOptions) (*github0.ListCheckRunsResults, *github0.Response, error) {
 	m.ctrl.T.Helper()

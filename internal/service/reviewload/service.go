@@ -11,6 +11,7 @@ import (
 	gogithub "github.com/google/go-github/v90/github"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/Flashgap/marvin/internal/middlewares"
 	pkggithub "github.com/Flashgap/marvin/pkg/github"
 )
 
@@ -49,6 +50,7 @@ func (s *service) RepoReviewLoad(ctx context.Context, name string) (*gogithub.Re
 	if err != nil {
 		return nil, nil, err
 	}
+	markBusy(reviewers, s.busyMembers(ctx, repo))
 
 	return repo, reviewers, nil
 }
@@ -77,11 +79,21 @@ func (s *service) ReviewLoad(ctx context.Context) ([]RepositoryReviewers, error)
 		return nil, err
 	}
 
+	// Statuses are per organization: read them once for each owner of a repository with reviewers
+	busyByOwner := make(map[string]map[string]struct{})
 	var result []RepositoryReviewers
 	for i, reviewers := range perRepo {
-		if len(reviewers) > 0 {
-			result = append(result, RepositoryReviewers{Repo: repos[i], Reviewers: reviewers})
+		if len(reviewers) == 0 {
+			continue
 		}
+		owner := repos[i].GetOwner().GetLogin()
+		busy, ok := busyByOwner[owner]
+		if !ok {
+			busy = s.busyMembers(ctx, repos[i])
+			busyByOwner[owner] = busy
+		}
+		markBusy(reviewers, busy)
+		result = append(result, RepositoryReviewers{Repo: repos[i], Reviewers: reviewers})
 	}
 	slices.SortFunc(result, func(a, b RepositoryReviewers) int {
 		return cmp.Compare(a.Repo.GetName(), b.Repo.GetName())
@@ -170,6 +182,25 @@ func rank(prs []openPR, members []string) []Reviewer {
 	})
 
 	return reviewers
+}
+
+// busyMembers returns the members of the organization owning repo whose GitHub status is set to Busy. It's only
+// there to inform: failing to read the statuses logs a warning and flags nobody.
+func (s *service) busyMembers(ctx context.Context, repo *gogithub.Repository) map[string]struct{} {
+	busy, err := s.githubClient.ListBusyMembers(ctx, installedRepo{repo: repo})
+	if err != nil {
+		log := middlewares.LoggerFromGHContext(ctx, "reviewload.busyMembers")
+		log.Warnf("cannot read the statuses of the members of %s, flagging nobody as busy: %v", repo.GetOwner().GetLogin(), err)
+		return nil
+	}
+
+	return busy
+}
+
+func markBusy(reviewers []Reviewer, busy map[string]struct{}) {
+	for i := range reviewers {
+		_, reviewers[i].Busy = busy[reviewers[i].Login]
+	}
 }
 
 func (s *service) listInstalledRepos(ctx context.Context) ([]*gogithub.Repository, error) {
