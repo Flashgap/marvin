@@ -589,6 +589,7 @@ blabla
 				},
 				Sender: &gogithub.User{
 					Login: utils.Ptr("marvin[bot]"),
+					Type:  utils.Ptr("Bot"),
 				},
 				PullRequest: &gogithub.PullRequest{
 					State:  utils.Ptr("open"),
@@ -617,6 +618,24 @@ blabla
 				}).Times(1)
 
 				svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+				err := svc.OnPullRequest(ctx, &prEvent)
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			It("should assign the PR author, not Marvin, when the PR has no assignee", func(ctx SpecContext) {
+				autoAssigneeCfgs := marvin.StaticRepoConfigProvider{
+					repoName: &marvin.GitHubRepositoryConfiguration{
+						AutoAssignee: true,
+					},
+				}
+
+				prEvent := getMarvinEvent(pkggithub.EventPullRequestActionSynchronize)
+				prEvent.PullRequest.User = &gogithub.User{Login: utils.Ptr("dana")}
+
+				mockGithub.EXPECT().AddAssignees(gomock.Any(), gomock.Any(), 550, []string{"dana"}).Return(nil, nil, nil).Times(1)
+				mockGithub.EXPECT().CreateCheckRun(gomock.Any(), gomock.Any(), gomock.Any()).Times(1)
+
+				svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, autoAssigneeCfgs, testPRParserConfig)
 				err := svc.OnPullRequest(ctx, &prEvent)
 				Expect(err).NotTo(HaveOccurred())
 			})

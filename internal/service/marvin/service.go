@@ -416,14 +416,18 @@ func (s *service) checkAndFormatPR(ctx context.Context, webhook pkggithub.RepoSe
 	var errs error
 	var err error
 	if config.AutoAssignee && pr.GetAssignee() == nil {
-		senderLogin := utils.SafeVal(webhook.GetSender().Login)
-		log.Infof("Assigning %s to this PR", senderLogin)
+		// A bot can't own the PR (e.g. Marvin itself on a stack rebase), so fall back to the PR author.
+		assigneeLogin := webhook.GetSender().GetLogin()
+		if webhook.GetSender().GetType() == "Bot" {
+			assigneeLogin = pr.GetUser().GetLogin()
+		}
+		log.Infof("Assigning %s to this PR", assigneeLogin)
 
 		_, _, err = s.githubService.AddAssignees(
 			ctx,
 			webhook,
 			pr.GetNumber(),
-			[]string{senderLogin})
+			[]string{assigneeLogin})
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("error adding assignee: %w", err))
 		}
