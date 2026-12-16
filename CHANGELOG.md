@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.10.1]
+
+### Fixed
+
+- After merging the lower PR of a stack, Marvin now runs its checks on the PR above it. GitHub
+  rebases that PR and sends its `synchronize` event as Marvin, and Marvin ignored it, so the Merge
+  label was later removed with no reason.
+- `auto_assignee` assigns the PR author when the event comes from a bot, instead of the bot itself.
+
 ## [2.10.0]
 
 ### Added

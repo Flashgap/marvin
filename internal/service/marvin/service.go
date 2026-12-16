@@ -134,10 +134,13 @@ func (s *service) OnPullRequest(ctx context.Context, event *gogithub.PullRequest
 		return nil
 	}
 
-	// Ignore Marvin generated events that are not review requests (auto assign) and closes (auto merge)
+	// Ignore Marvin generated events that are not review requests (auto assign), closes (auto merge)
+	// or synchronizes. Marvin never pushes code, but when it merges the lower PR of a stack, GitHub
+	// rebases the PR above and attributes that push to Marvin: its checks must run on the new head.
 	if isMarvinEvent(event) {
 		if action != pkggithub.EventPullRequestActionReviewRequested &&
-			action != pkggithub.EventPullRequestActionClosed {
+			action != pkggithub.EventPullRequestActionClosed &&
+			action != pkggithub.EventPullRequestActionSynchronize {
 			log.Info("Ignoring marvin generated event")
 			return nil
 		}
@@ -413,14 +416,18 @@ func (s *service) checkAndFormatPR(ctx context.Context, webhook pkggithub.RepoSe
 	var errs error
 	var err error
 	if config.AutoAssignee && pr.GetAssignee() == nil {
-		senderLogin := utils.SafeVal(webhook.GetSender().Login)
-		log.Infof("Assigning %s to this PR", senderLogin)
+		// A bot can't own the PR (e.g. Marvin itself on a stack rebase), so fall back to the PR author.
+		assigneeLogin := webhook.GetSender().GetLogin()
+		if webhook.GetSender().GetType() == "Bot" {
+			assigneeLogin = pr.GetUser().GetLogin()
+		}
+		log.Infof("Assigning %s to this PR", assigneeLogin)
 
 		_, _, err = s.githubService.AddAssignees(
 			ctx,
 			webhook,
 			pr.GetNumber(),
-			[]string{senderLogin})
+			[]string{assigneeLogin})
 		if err != nil {
 			errs = errors.Join(errs, fmt.Errorf("error adding assignee: %w", err))
 		}

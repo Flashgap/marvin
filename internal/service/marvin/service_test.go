@@ -573,6 +573,87 @@ blabla
 		})
 	})
 
+	Context("Marvin generated events", func() {
+		cfg := marvin.GitHubRepositoryConfiguration{
+			CheckTitle: true,
+		}
+		cfgs := marvin.StaticRepoConfigProvider{
+			repoName: &cfg,
+		}
+
+		getMarvinEvent := func(action string) gogithub.PullRequestEvent {
+			return gogithub.PullRequestEvent{
+				Action: utils.Ptr(action),
+				Repo: &gogithub.Repository{
+					Name: utils.Ptr(repoName),
+				},
+				Sender: &gogithub.User{
+					Login: utils.Ptr("marvin[bot]"),
+					Type:  utils.Ptr("Bot"),
+				},
+				PullRequest: &gogithub.PullRequest{
+					State:  utils.Ptr("open"),
+					Number: utils.Ptr(550),
+					Title:  utils.Ptr("ENG-583: my title"),
+					Body: utils.Ptr(githubtest.BuildPrBody(githubtest.PrData{
+						LinearLink: "https://linear.app/your-org/issue/ENG-583/new-authentication-middleware",
+					})),
+					Head: &gogithub.PullRequestBranch{
+						Ref: utils.Ptr("mybranch"),
+						SHA: utils.Ptr("rebased-sha"),
+					},
+				},
+			}
+		}
+
+		When("GitHub rebases the upper PR of a stack after Marvin merged the one below", func() {
+			It("should create the Marvin check run on the new head", func(ctx SpecContext) {
+				prEvent := getMarvinEvent(pkggithub.EventPullRequestActionSynchronize)
+
+				mockGithub.EXPECT().CreateCheckRun(gomock.Any(), gomock.Any(), gogithub.CreateCheckRunOptions{
+					Name:       marvin.CheckName,
+					HeadSHA:    "rebased-sha",
+					Status:     utils.Ptr(pkggithub.CheckRunStatusCompleted),
+					Conclusion: utils.Ptr("success"),
+				}).Times(1)
+
+				svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+				err := svc.OnPullRequest(ctx, &prEvent)
+				Expect(err).NotTo(HaveOccurred())
+			})
+
+			It("should assign the PR author, not Marvin, when the PR has no assignee", func(ctx SpecContext) {
+				autoAssigneeCfgs := marvin.StaticRepoConfigProvider{
+					repoName: &marvin.GitHubRepositoryConfiguration{
+						AutoAssignee: true,
+					},
+				}
+
+				prEvent := getMarvinEvent(pkggithub.EventPullRequestActionSynchronize)
+				prEvent.PullRequest.User = &gogithub.User{Login: utils.Ptr("dana")}
+
+				mockGithub.EXPECT().AddAssignees(gomock.Any(), gomock.Any(), 550, []string{"dana"}).Return(nil, nil, nil).Times(1)
+				mockGithub.EXPECT().CreateCheckRun(gomock.Any(), gomock.Any(), gomock.Any()).Times(1)
+
+				svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, autoAssigneeCfgs, testPRParserConfig)
+				err := svc.OnPullRequest(ctx, &prEvent)
+				Expect(err).NotTo(HaveOccurred())
+			})
+		})
+
+		When("Marvin edits the PR", func() {
+			It("should ignore the event", func(ctx SpecContext) {
+				prEvent := getMarvinEvent(pkggithub.EventPullRequestActionEdited)
+
+				mockGithub.EXPECT().CreateCheckRun(gomock.Any(), gomock.Any(), gomock.Any()).Times(0)
+
+				svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+				err := svc.OnPullRequest(ctx, &prEvent)
+				Expect(err).NotTo(HaveOccurred())
+			})
+		})
+	})
+
 	Context("Check Linear project", func() {
 		cfg := marvin.GitHubRepositoryConfiguration{
 			CheckLinearProject: true,
