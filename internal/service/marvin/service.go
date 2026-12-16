@@ -134,10 +134,13 @@ func (s *service) OnPullRequest(ctx context.Context, event *gogithub.PullRequest
 		return nil
 	}
 
-	// Ignore Marvin generated events that are not review requests (auto assign) and closes (auto merge)
+	// Ignore Marvin generated events that are not review requests (auto assign), closes (auto merge)
+	// or synchronizes. Marvin never pushes code, but when it merges the lower PR of a stack, GitHub
+	// rebases the PR above and attributes that push to Marvin: its checks must run on the new head.
 	if isMarvinEvent(event) {
 		if action != pkggithub.EventPullRequestActionReviewRequested &&
-			action != pkggithub.EventPullRequestActionClosed {
+			action != pkggithub.EventPullRequestActionClosed &&
+			action != pkggithub.EventPullRequestActionSynchronize {
 			log.Info("Ignoring marvin generated event")
 			return nil
 		}
