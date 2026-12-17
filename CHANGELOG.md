@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.10.2]
+
+### Fixed
+
+- `/review-load` no longer fails with `operation_timeout` when its GitHub queries take more than the 3 seconds
+  Slack waits for. Marvin now acknowledges the command at once and posts the table, or an error message, as a
+  second ephemeral message.
+
 ## [2.10.1]
 
 ### Fixed
