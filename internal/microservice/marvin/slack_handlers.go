@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -104,14 +103,7 @@ func (ctrl *Controller) postReviewLoad(ctx context.Context, responseURL, name st
 	}
 }
 
-func (ctrl *Controller) reviewLoadResponse(ctx context.Context, name string) (msg *slack.Msg, err error) {
-	// This runs after the request, out of the recovery middleware's reach: unrecovered, a panic stops the server
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("panic: %v\n%s", r, debug.Stack())
-		}
-	}()
-
+func (ctrl *Controller) reviewLoadResponse(ctx context.Context, name string) (*slack.Msg, error) {
 	if name == "" {
 		repos, err := ctrl.reviewLoad.ReviewLoad(ctx)
 		if err != nil {

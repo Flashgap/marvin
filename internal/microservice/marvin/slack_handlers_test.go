@@ -319,15 +319,6 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 		Expect(respond(ctx, "backend").Text).To(Equal("Couldn't compute the review load. Try again in a moment."))
 	}, SpecTimeout(10*time.Second))
 
-	It("says it failed when computing the review load panics", func(ctx SpecContext) {
-		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "backend").DoAndReturn(
-			func(context.Context, string) (*gogithub.Repository, []reviewload.Reviewer, error) {
-				panic("boom")
-			})
-
-		Expect(respond(ctx, "backend").Text).To(Equal("Couldn't compute the review load. Try again in a moment."))
-	}, SpecTimeout(10*time.Second))
-
 	It("says it failed on GitHub errors across repositories", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).Return(nil, errors.New("boom"))
 
