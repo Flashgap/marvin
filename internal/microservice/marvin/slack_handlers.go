@@ -1,17 +1,20 @@
 package marvin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/slack-go/slack"
 
 	"github.com/Flashgap/marvin/internal/service/reviewload"
 	weberrors "github.com/Flashgap/marvin/internal/web/errors"
+	"github.com/Flashgap/marvin/pkg/logger"
 	stderror "github.com/Flashgap/marvin/pkg/stderr"
 )
 
@@ -41,6 +44,15 @@ func (ctrl *Controller) lockHandler(c *gin.Context) {
 	c.JSON(http.StatusOK, resp)
 }
 
+const (
+	reviewLoadTimeout = time.Minute
+	// Separate from reviewLoadTimeout, so an error can still be posted once that one is over
+	responseURLTimeout = 5 * time.Second
+)
+
+// reviewLoadHandler answers at once and posts the review load to the response_url later: Slack shows
+// operation_timeout after 3 seconds, which the GitHub queries can take.
+// https://docs.slack.dev/interactivity/implementing-slash-commands
 func (ctrl *Controller) reviewLoadHandler(c *gin.Context) {
 	cmd, err := slack.SlashCommandParse(c.Request)
 	if err != nil {
@@ -48,31 +60,63 @@ func (ctrl *Controller) reviewLoadHandler(c *gin.Context) {
 		return
 	}
 
-	name := strings.TrimSpace(cmd.Text)
+	ctx := context.WithoutCancel(c.Copy())
+	go ctrl.postReviewLoad(ctx, cmd.ResponseURL, strings.TrimSpace(cmd.Text))
+
+	c.JSON(http.StatusOK, ephemeral("Computing the review load…"))
+}
+
+func (ctrl *Controller) postReviewLoad(ctx context.Context, responseURL, name string) {
+	log := logger.WithContext(ctx).WithPrefix("[postReviewLoad]")
+
+	computeCtx, cancelCompute := context.WithTimeout(ctx, reviewLoadTimeout)
+	defer cancelCompute()
+	msg, err := ctrl.reviewLoadResponse(computeCtx, name)
+	if errors.Is(computeCtx.Err(), context.DeadlineExceeded) {
+		// The service only warns on some failures: past the deadline, msg may be a wrong table
+		err = fmt.Errorf("review load took over %s: %w", reviewLoadTimeout, computeCtx.Err())
+	}
+	if err != nil {
+		log.Errorf("computing the review load: %v", err)
+		msg = ephemeral("Couldn't compute the review load. Try again in a moment.")
+	}
+
+	webhookMsg := &slack.WebhookMessage{Text: msg.Text, ResponseType: msg.ResponseType}
+	if len(msg.Blocks.BlockSet) > 0 {
+		webhookMsg.Blocks = &msg.Blocks
+	}
+
+	postCtx, cancelPost := context.WithTimeout(ctx, responseURLTimeout)
+	defer cancelPost()
+	if err := slack.PostWebhookContext(postCtx, responseURL, webhookMsg); err != nil {
+		log.Errorf("posting the review load to the response URL: %v", err)
+	}
+}
+
+func (ctrl *Controller) reviewLoadResponse(ctx context.Context, name string) (*slack.Msg, error) {
 	if name == "" {
-		repos, err := ctrl.reviewLoad.ReviewLoad(c.Request.Context())
-		if ctrl.Error(c, err) {
-			return
+		repos, err := ctrl.reviewLoad.ReviewLoad(ctx)
+		if err != nil {
+			return nil, err
 		}
 
-		c.JSON(http.StatusOK, reviewLoadMessage("every repository", repos, true))
-		return
+		return reviewLoadMessage("every repository", repos, true), nil
 	}
 
-	repo, reviewers, err := ctrl.reviewLoad.RepoReviewLoad(c.Request.Context(), name)
+	repo, reviewers, err := ctrl.reviewLoad.RepoReviewLoad(ctx, name)
 	if unknownRepo, ok := errors.AsType[*reviewload.UnknownRepositoryError](err); ok {
-		c.JSON(http.StatusOK, ephemeral(reviewLoadUsage(unknownRepo)))
-		return
+		return ephemeral(reviewLoadUsage(unknownRepo)), nil
 	}
-	if ctrl.Error(c, err) {
-		return
+	if err != nil {
+		return nil, err
 	}
 
 	var repos []reviewload.RepositoryReviewers
 	if len(reviewers) > 0 {
 		repos = []reviewload.RepositoryReviewers{{Repo: repo, Reviewers: reviewers}}
 	}
-	c.JSON(http.StatusOK, reviewLoadMessage(repo.GetFullName(), repos, false))
+
+	return reviewLoadMessage(repo.GetFullName(), repos, false), nil
 }
 
 // maxTableRows is Slack's limit on a table block's rows, header included.

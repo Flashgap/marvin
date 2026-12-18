@@ -1,11 +1,16 @@
 package marvin_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strings"
+	"time"
 
 	gogithub "github.com/google/go-github/v90/github"
 	. "github.com/onsi/ginkgo/v2"
@@ -102,9 +107,21 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 	var (
 		mockReviewLoad *mock_reviewload.MockService
 		env            *testenv.HTTPEnv
+		responseURL    string
+		posted         chan []byte
 	)
 
 	BeforeEach(func(ctx SpecContext) {
+		posted = make(chan []byte, 1)
+		slackServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			defer GinkgoRecover()
+			body, err := io.ReadAll(r.Body)
+			Expect(err).NotTo(HaveOccurred())
+			posted <- body
+		}))
+		DeferCleanup(slackServer.Close)
+		responseURL = slackServer.URL
+
 		mockCtrl := gomock.NewController(GinkgoT())
 		mockReviewLoad = mock_reviewload.NewMockService(mockCtrl)
 
@@ -120,16 +137,21 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 		env = testenv.NewHTTPEnv(server.Handler)
 	})
 
-	respond := func(text string, status int) slack.Msg {
+	respond := func(ctx SpecContext, text string) slack.Msg {
 		rec := env.ServeHTTPRequest(http.MethodPost, path, slackFormHeaders,
-			form(map[string]string{"user_id": "U1", "text": text}), status)
+			form(map[string]string{"user_id": "U1", "text": text, "response_url": responseURL}), http.StatusOK)
 
-		var body slack.Msg
-		if status == http.StatusOK {
-			Expect(json.Unmarshal(rec.Body.Bytes(), &body)).To(Succeed())
-			Expect(body.ResponseType).To(Equal(slack.ResponseTypeEphemeral))
-		}
-		return body
+		var ack slack.Msg
+		Expect(json.Unmarshal(rec.Body.Bytes(), &ack)).To(Succeed())
+		Expect(ack.ResponseType).To(Equal(slack.ResponseTypeEphemeral))
+		Expect(ack.Text).To(Equal("Computing the review load…"))
+
+		var body []byte
+		Eventually(ctx, posted).Should(Receive(&body))
+		var msg slack.Msg
+		Expect(json.Unmarshal(body, &msg)).To(Succeed())
+		Expect(msg.ResponseType).To(Equal(slack.ResponseTypeEphemeral))
+		return msg
 	}
 
 	backend := &gogithub.Repository{
@@ -147,13 +169,13 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 		return reviewload.PullRequest{Number: number, URL: fmt.Sprintf("https://github.com/hector-finance/%s/pull/%d", repo, number)}
 	}
 
-	It("lists reviewers in a table with links to their PRs, marking busy ones", func() {
+	It("lists reviewers in a table with links to their PRs, marking busy ones", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "backend").Return(backend, []reviewload.Reviewer{
 			{Login: "0rax", Score: 90, PRs: []reviewload.PullRequest{pr("backend", 320)}, Busy: true},
 			{Login: "lebascou", Score: 154, PRs: []reviewload.PullRequest{pr("backend", 371), pr("backend", 373)}},
 		}, nil)
 
-		msg := respond(" backend ", http.StatusOK)
+		msg := respond(ctx, " backend ")
 		Expect(msg.Text).To(Equal("*Review load of hector-finance/backend*"))
 		Expect(msg.Blocks.BlockSet).To(HaveLen(2))
 
@@ -186,15 +208,15 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 				]
 			]
 		}`))
-	})
+	}, SpecTimeout(10*time.Second))
 
-	It("says when nobody is reviewing", func() {
+	It("says when nobody is reviewing", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "backend").Return(backend, nil, nil)
 
-		Expect(respond("backend", http.StatusOK).Text).To(Equal("Nobody is reviewing an open PR of *hector-finance/backend*."))
-	})
+		Expect(respond(ctx, "backend").Text).To(Equal("Nobody is reviewing an open PR of *hector-finance/backend*."))
+	}, SpecTimeout(10*time.Second))
 
-	It("ranks every repository in one table, naming each repository on its first row", func() {
+	It("ranks every repository in one table, naming each repository on its first row", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).Return([]reviewload.RepositoryReviewers{
 			{Repo: backend, Reviewers: []reviewload.Reviewer{
 				{Login: "0rax", Score: 90, PRs: []reviewload.PullRequest{pr("backend", 320)}},
@@ -203,7 +225,7 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 			{Repo: frontend, Reviewers: []reviewload.Reviewer{{Login: "Jane", Score: 307, PRs: []reviewload.PullRequest{pr("frontend", 211)}}}},
 		}, nil)
 
-		msg := respond(" ", http.StatusOK)
+		msg := respond(ctx, " ")
 		Expect(msg.Text).To(Equal("*Review load of every repository*"))
 		Expect(msg.Blocks.BlockSet).To(HaveLen(2))
 
@@ -245,30 +267,58 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 				]
 			]
 		}`))
-	})
+	}, SpecTimeout(10*time.Second))
 
-	It("says when nobody is reviewing in any repository", func() {
+	It("says when nobody is reviewing in any repository", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).Return(nil, nil)
 
-		Expect(respond("", http.StatusOK).Text).To(Equal("Nobody is reviewing an open PR of *every repository*."))
-	})
+		Expect(respond(ctx, "").Text).To(Equal("Nobody is reviewing an open PR of *every repository*."))
+	}, SpecTimeout(10*time.Second))
 
-	It("rejects an unknown repository", func() {
+	It("rejects an unknown repository", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "frontend").
 			Return(nil, nil, &reviewload.UnknownRepositoryError{Name: "frontend", Repositories: []string{"backend", "marvin"}})
 
-		Expect(respond("frontend", http.StatusOK).Text).To(Equal("Unknown repository `frontend`. Usage: `/review-load [repository]`, all repositories when omitted. Repositories: `backend`, `marvin`"))
-	})
+		Expect(respond(ctx, "frontend").Text).To(Equal("Unknown repository `frontend`. Usage: `/review-load [repository]`, all repositories when omitted. Repositories: `backend`, `marvin`"))
+	}, SpecTimeout(10*time.Second))
 
-	It("fails on GitHub errors", func() {
+	It("acknowledges before the review load is computed, which outlives the request", func(ctx SpecContext) {
+		computed := make(chan struct{})
+		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).DoAndReturn(func(reviewCtx context.Context) ([]reviewload.RepositoryReviewers, error) {
+			select {
+			case <-computed:
+			case <-ctx.Done():
+			}
+			return nil, reviewCtx.Err()
+		})
+
+		// As net/http does once the handler returns
+		reqCtx, cancel := context.WithCancel(ctx)
+		req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, path,
+			strings.NewReader(form(map[string]string{"user_id": "U1", "text": "", "response_url": responseURL})))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		env.Handler.ServeHTTP(rec, req)
+		cancel()
+		Expect(rec.Code).To(Equal(http.StatusOK))
+		close(computed)
+
+		var body []byte
+		Eventually(ctx, posted).Should(Receive(&body))
+		var msg slack.Msg
+		Expect(json.Unmarshal(body, &msg)).To(Succeed())
+		Expect(msg.Text).To(Equal("Nobody is reviewing an open PR of *every repository*."))
+	}, SpecTimeout(10*time.Second))
+
+	It("says it failed on GitHub errors", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().RepoReviewLoad(gomock.Any(), "backend").Return(nil, nil, errors.New("boom"))
 
-		respond("backend", http.StatusInternalServerError)
-	})
+		Expect(respond(ctx, "backend").Text).To(Equal("Couldn't compute the review load. Try again in a moment."))
+	}, SpecTimeout(10*time.Second))
 
-	It("fails on GitHub errors across repositories", func() {
+	It("says it failed on GitHub errors across repositories", func(ctx SpecContext) {
 		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).Return(nil, errors.New("boom"))
 
-		respond("", http.StatusInternalServerError)
-	})
+		Expect(respond(ctx, "").Text).To(Equal("Couldn't compute the review load. Try again in a moment."))
+	}, SpecTimeout(10*time.Second))
 })

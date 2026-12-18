@@ -314,6 +314,10 @@ GitHub App is installed on is ranked, each in its own section of the table.
 
 Team members reviewing nothing aren't listed: they score 0.
 
+Marvin acknowledges the command at once, as Slack requires an answer within 3 seconds, then posts the table as a
+second ephemeral message once its GitHub queries are done. The server must keep running that work after it has
+answered the request: don't throttle Marvin's CPU between requests.
+
 **Slack app configuration**
 - Registered by the [manifest](#slack-app-setup). Otherwise, add a slash command `/review-load` with the request URL
   `https://<your-marvin>/marvin/_webhook/slack/review-load`.
