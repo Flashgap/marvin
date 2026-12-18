@@ -137,8 +137,6 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 		env = testenv.NewHTTPEnv(server.Handler)
 	})
 
-	// respond runs the slash command, checks it's acknowledged at once, and returns what is then posted to its
-	// response_url.
 	respond := func(ctx SpecContext, text string) slack.Msg {
 		rec := env.ServeHTTPRequest(http.MethodPost, path, slackFormHeaders,
 			form(map[string]string{"user_id": "U1", "text": text, "response_url": responseURL}), http.StatusOK)
@@ -287,7 +285,6 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 	It("acknowledges before the review load is computed, which outlives the request", func(ctx SpecContext) {
 		computed := make(chan struct{})
 		mockReviewLoad.EXPECT().ReviewLoad(gomock.Any()).DoAndReturn(func(reviewCtx context.Context) ([]reviewload.RepositoryReviewers, error) {
-			// A handler waiting for the review load to answer hangs here until the spec times out
 			select {
 			case <-computed:
 			case <-ctx.Done():
@@ -295,7 +292,7 @@ var _ = Describe("POST /marvin/_webhook/slack/review-load", func() {
 			return nil, reviewCtx.Err()
 		})
 
-		// net/http cancels a request's context once its handler returns: https://pkg.go.dev/net/http#Request.Context
+		// As net/http does once the handler returns
 		reqCtx, cancel := context.WithCancel(ctx)
 		req := httptest.NewRequestWithContext(reqCtx, http.MethodPost, path,
 			strings.NewReader(form(map[string]string{"user_id": "U1", "text": "", "response_url": responseURL})))

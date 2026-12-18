@@ -45,18 +45,13 @@ func (ctrl *Controller) lockHandler(c *gin.Context) {
 }
 
 const (
-	// reviewLoadTimeout bounds computing a review load: far longer than its GitHub queries take, and well within
-	// the 30 minutes Slack accepts posts to a response_url for:
-	// https://docs.slack.dev/interactivity/handling-user-interaction
 	reviewLoadTimeout = time.Minute
-	// responseURLTimeout bounds posting to a response_url, a single Slack call like /lock's DM. It's separate
-	// from reviewLoadTimeout so an error can still be posted once that one is over.
+	// Separate from reviewLoadTimeout, so an error can still be posted once that one is over
 	responseURLTimeout = 5 * time.Second
 )
 
-// reviewLoadHandler acknowledges the slash command at once, then posts the review load to its response_url:
-// Slack shows operation_timeout when a slash command isn't acknowledged within 3 seconds, and computing a
-// review load takes GitHub queries that can take longer.
+// reviewLoadHandler answers at once and posts the review load to the response_url later: Slack shows
+// operation_timeout after 3 seconds, which the GitHub queries can take.
 // https://docs.slack.dev/interactivity/implementing-slash-commands
 func (ctrl *Controller) reviewLoadHandler(c *gin.Context) {
 	cmd, err := slack.SlashCommandParse(c.Request)
@@ -65,24 +60,19 @@ func (ctrl *Controller) reviewLoadHandler(c *gin.Context) {
 		return
 	}
 
-	// The request's context is canceled once the response is written: keep its values (the trace the logs
-	// carry), not its cancellation. Gin's Copy is the context that may be used outside the request's scope.
 	ctx := context.WithoutCancel(c.Copy())
 	go ctrl.postReviewLoad(ctx, cmd.ResponseURL, strings.TrimSpace(cmd.Text))
 
 	c.JSON(http.StatusOK, ephemeral("Computing the review load…"))
 }
 
-// postReviewLoad posts the review load of the repository matching name, or of every repository when name is
-// empty, to responseURL. Failing to compute it posts an error message instead.
 func (ctrl *Controller) postReviewLoad(ctx context.Context, responseURL, name string) {
 	log := logger.WithContext(ctx).WithPrefix("[postReviewLoad]")
 
 	computeCtx, cancel := context.WithTimeout(ctx, reviewLoadTimeout)
 	msg, err := ctrl.reviewLoadResponse(computeCtx, name)
 	if err == nil {
-		// Some failures only make the review load service warn and go on: past the timeout, they'd post a wrong
-		// table as if it were right
+		// Past the timeout, the service only warns on some failures and would return a wrong table
 		err = computeCtx.Err()
 	}
 	cancel()
