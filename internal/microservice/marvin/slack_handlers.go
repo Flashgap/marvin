@@ -69,13 +69,13 @@ func (ctrl *Controller) reviewLoadHandler(c *gin.Context) {
 func (ctrl *Controller) postReviewLoad(ctx context.Context, responseURL, name string) {
 	log := logger.WithContext(ctx).WithPrefix("[postReviewLoad]")
 
-	computeCtx, cancel := context.WithTimeout(ctx, reviewLoadTimeout)
+	computeCtx, cancelCompute := context.WithTimeout(ctx, reviewLoadTimeout)
+	defer cancelCompute()
 	msg, err := ctrl.reviewLoadResponse(computeCtx, name)
-	if err == nil {
-		// Past the timeout, the service only warns on some failures and would return a wrong table
-		err = computeCtx.Err()
+	if errors.Is(computeCtx.Err(), context.DeadlineExceeded) {
+		// The service only warns on some failures: past the deadline, msg may be a wrong table
+		err = fmt.Errorf("review load took over %s: %w", reviewLoadTimeout, computeCtx.Err())
 	}
-	cancel()
 	if err != nil {
 		log.Errorf("computing the review load: %v", err)
 		msg = ephemeral("Couldn't compute the review load. Try again in a moment.")
@@ -86,8 +86,8 @@ func (ctrl *Controller) postReviewLoad(ctx context.Context, responseURL, name st
 		webhookMsg.Blocks = &msg.Blocks
 	}
 
-	postCtx, cancel := context.WithTimeout(ctx, responseURLTimeout)
-	defer cancel()
+	postCtx, cancelPost := context.WithTimeout(ctx, responseURLTimeout)
+	defer cancelPost()
 	if err := slack.PostWebhookContext(postCtx, responseURL, webhookMsg); err != nil {
 		log.Errorf("posting the review load to the response URL: %v", err)
 	}
