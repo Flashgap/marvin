@@ -678,8 +678,9 @@ Sends the PR author a Slack DM each time a review approves their PR, with the re
 number, title and link. It works with or without `auto_approve` and `auto_merge`.
 
 - A PR that needs two approvals sends two DMs. The DM doesn't say whether the PR can be merged.
-- The author must be in the `MARVIN_GITHUB_TO_SLACK` mapping. If they aren't, or if Slack refuses the DM, Marvin logs an
-  error and still updates the labels and attempts the merge.
+- The author must be in the `MARVIN_GITHUB_TO_SLACK` mapping.
+- The DM is best effort: it's sent in the background, and when it fails Marvin only logs a warning. The labels and the
+  merge don't depend on it.
 
 ### `require_ai_review`
 
