@@ -352,7 +352,7 @@ func (s *service) OnPullRequestReview(ctx context.Context, event *gogithub.PullR
 				return errs
 			}
 		case strings.EqualFold(event.GetReview().GetState(), pkggithub.PullRequestReviewStateApproved):
-			if config.SlackNotify {
+			if config.SlackNotify && pr.GetUser().GetType() != "Bot" {
 				// Best effort: a slow or failing Slack must not affect the labels and the merge.
 				go func() {
 					dmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), approvalDMTimeout)
