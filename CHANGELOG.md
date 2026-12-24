@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.11.0]
+
+### Added
+
+- **`slack_notify_approval` feature**: sends the PR author a Slack DM each time a review approves their PR, with the
+  reviewer's login and the PR's number, title and link. It works without `auto_approve` or `auto_merge`, and a DM
+  that fails doesn't stop them. Opt-in per repository via `.marvin.yaml`'s `features`.
+
 ## [2.10.2]
 
 ### Fixed
