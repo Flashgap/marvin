@@ -1123,8 +1123,8 @@ blabla
 		It("sends the author a DM, without waiting for Slack or returning its error", func(ctx SpecContext) {
 			cfgs := marvin.StaticRepoConfigProvider{
 				repoName: &marvin.GitHubRepositoryConfiguration{
-					SlackNotifyApproval: true,
-					GithubToSlack:       map[string]string{"marvin": "U1234W5678"},
+					SlackNotify:   true,
+					GithubToSlack: map[string]string{"marvin": "U1234W5678"},
 				},
 			}
 			handlerReturned := make(chan struct{})

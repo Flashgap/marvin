@@ -49,8 +49,7 @@ and a repository with no `.marvin.yaml` has Marvin fully disabled on it.
 | `check_linear_link` | Validates that a Linear issue URL is present and consistent with the title |
 | `check_linear_project` | Validates that the linked Linear issue belongs to a project |
 | `check_changelog` | Validates that the changelog file (`CHANGELOG.md` by default, overridable via `check_changelog.file`) was updated and references the PR number |
-| `slack_notify` | Sends a Slack DM to the reviewer when they are requested |
-| `slack_notify_approval` | Sends a Slack DM to the PR author each time a review approves their PR |
+| `slack_notify` | Sends a Slack DM to the reviewer when they are requested, and to the PR author each time a review approves their PR |
 | `auto_cap_report` | On merge, creates a Jira task from the Linear issue for capitalization tracking |
 
 ---
@@ -154,7 +153,7 @@ and a repository with no `.marvin.yaml` has Marvin fully disabled on it.
    Replace `your-marvin-url.com` with your Marvin host in the [`/lock`](#slack-lock-slash-command-optional) and [`/review-load`](#slack-review-load-slash-command-optional) slash command URLs.
 
    What the bot scopes are for:
-   - `chat:write`, `im:write`: send DMs (`slack_notify`, `slack_notify_approval`, `auto_changes_required`, `/lock`, the standup reminder).
+   - `chat:write`, `im:write`: send DMs (`slack_notify`, `auto_changes_required`, `/lock`, the standup reminder).
    - `users:read`: look up users (`/lock`, the standup reminder).
    - `commands`: the [`/lock`](#slack-lock-slash-command-optional) and [`/review-load`](#slack-review-load-slash-command-optional) slash commands.
    - `channels:read`, `channels:history` (public channel) or `groups:read`, `groups:history` (private channel):
@@ -214,7 +213,7 @@ features are on, who reviews what — live in each repo's own `.marvin.yaml` ins
 | `LINEAR_WORKSPACE_SLUG` | Workspace slug visible in Linear issue URLs | `my-company` |
 | `LINEAR_ISSUE_PREFIXES` | Comma-separated list of issue prefix shorthands | `ENG,APP,BUG` |
 
-### Slack (required for `slack_notify` / `slack_notify_approval` / `auto_changes_required`)
+### Slack (required for `slack_notify` / `auto_changes_required`)
 
 | Variable | Description | Example |
 |----------|-------------|---------|
@@ -671,16 +670,6 @@ Manages the *Changes required* label lifecycle:
 - When a review requests changes, Marvin adds the *Changes required* label and notifies via Slack (see `slack_notify`).
 - When the *Ready for review* label is re-applied while *Changes required* is still present, Marvin removes *Changes required* and re-requests a review from the human reviewers whose latest review requested changes — excluding recognized AI reviewer bots (default: `coderabbitai[bot]`, `graphite-app[bot]`, `copilot-pull-request-reviewer[bot]`, extendable org-wide via `MARVIN_AI_REVIEWER_LOGINS` or per-repo via `.marvin.yaml`'s `ai_review.reviewer_logins`).
 - If the repository also has `require_ai_review` and `auto_review_assign` enabled, this swap waits for the AI-review gate to pass first, so a re-request never fires ahead of the AI review check.
-
-### `slack_notify_approval`
-
-Sends the PR author a Slack DM each time a review approves their PR, with the reviewer's GitHub login and the PR's
-number, title and link. It works with or without `auto_approve` and `auto_merge`.
-
-- A PR that needs two approvals sends two DMs. The DM doesn't say whether the PR can be merged.
-- The author must be in the `MARVIN_GITHUB_TO_SLACK` mapping.
-- The DM is best effort: it's sent in the background, and when it fails Marvin only logs a warning. The labels and the
-  merge don't depend on it.
 
 ### `require_ai_review`
 

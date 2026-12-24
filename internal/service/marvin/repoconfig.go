@@ -313,7 +313,7 @@ func parseRepoConfig(content string, orgConfig config.Marvin) (*GitHubRepository
 		}
 	}
 
-	if repoConfig.SlackNotify || repoConfig.SlackNotifyApproval {
+	if repoConfig.SlackNotify {
 		repoConfig.GithubToSlack = orgConfig.MarvinGithubToSlack
 	}
 
