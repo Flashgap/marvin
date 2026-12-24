@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.11.0]
+
+### Added
+
+- `slack_notify` now also sends the PR author a Slack DM each time a review approves their PR, with the reviewer's
+  login and the PR's number, title and link. The DM is best effort: when it fails, Marvin only logs a warning.
+
 ## [2.10.2]
 
 ### Fixed
