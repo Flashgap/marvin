@@ -78,6 +78,7 @@ var _ = Describe("Service tests", func() {
 			},
 			PullRequest: &gogithub.PullRequest{
 				Number: utils.Ptr(prNumber),
+				User:   &gogithub.User{Login: utils.Ptr("octocat")},
 				Base: &gogithub.PullRequestBranch{
 					Ref: branchName,
 				},
@@ -1099,6 +1100,90 @@ blabla
 				err := svc.OnPullRequest(ctx, &prEvent)
 				Expect(err).ToNot(HaveOccurred())
 			})
+		})
+	})
+
+	Context("Notify approval", func() {
+		const prNumber = 510
+		const approvalMessage = "alice approved your PR #510\nmy title\nhttps://github.com/acme/test-repo/pull/510"
+		githubToSlack := map[string]string{"marvin": "U1234W5678"}
+
+		reviewEvent := &gogithub.PullRequestReviewEvent{
+			Action: utils.Ptr(pkggithub.EventPullRequestReviewActionSubmitted),
+			Repo:   &gogithub.Repository{Name: utils.Ptr(repoName)},
+			Sender: &gogithub.User{Login: utils.Ptr("alice")},
+			Review: &gogithub.PullRequestReview{State: utils.Ptr(pkggithub.PullRequestReviewStateApproved)},
+			PullRequest: &gogithub.PullRequest{
+				Number:  utils.Ptr(prNumber),
+				Title:   utils.Ptr("my title"),
+				HTMLURL: utils.Ptr("https://github.com/acme/test-repo/pull/510"),
+				Body:    utils.Ptr(githubtest.BuildPrBody(githubtest.PrData{Description: "- hello world"})),
+				User:    &gogithub.User{Login: utils.Ptr("Marvin")},
+				Base:    &gogithub.PullRequestBranch{Ref: utils.Ptr("main")},
+				// Hotfix: the merge doesn't wait for Marvin's own check run
+				Labels: []*gogithub.Label{{Name: github.LabelMerge}, {Name: github.LabelHotfix}},
+			},
+		}
+
+		It("sends the author a DM, without auto_approve or auto_merge", func(ctx SpecContext) {
+			cfgs := marvin.StaticRepoConfigProvider{
+				repoName: &marvin.GitHubRepositoryConfiguration{SlackNotifyApproval: true, GithubToSlack: githubToSlack},
+			}
+			mockSlack.EXPECT().SendDM(gomock.Any(), "U1234W5678", approvalMessage).Return(nil)
+
+			svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+			Expect(svc.OnPullRequestReview(ctx, reviewEvent)).To(Succeed())
+		})
+
+		It("sends the DM even when GitHub fails to list the approvals", func(ctx SpecContext) {
+			cfgs := marvin.StaticRepoConfigProvider{
+				repoName: &marvin.GitHubRepositoryConfiguration{
+					SlackNotifyApproval: true,
+					GithubToSlack:       githubToSlack,
+					AutoApprove:         true,
+				},
+			}
+			githubErr := errors.New("github is down")
+			mockGithub.EXPECT().ListReviews(gomock.Any(), reviewEvent, prNumber, gomock.Any()).Return(nil, nil, githubErr)
+			mockSlack.EXPECT().SendDM(gomock.Any(), "U1234W5678", approvalMessage).Return(nil)
+
+			svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+			Expect(svc.OnPullRequestReview(ctx, reviewEvent)).To(MatchError(githubErr))
+		})
+
+		It("still changes the labels and merges when Slack refuses the DM", func(ctx SpecContext) {
+			cfgs := marvin.StaticRepoConfigProvider{
+				repoName: &marvin.GitHubRepositoryConfiguration{
+					SlackNotifyApproval: true,
+					GithubToSlack:       githubToSlack,
+					AutoApprove:         true,
+					AutoMerge:           true,
+				},
+			}
+			slackErr := errors.New("slack is down")
+			mockSlack.EXPECT().SendDM(gomock.Any(), "U1234W5678", approvalMessage).Return(slackErr)
+
+			mockGithub.EXPECT().GetBranchProtection(gomock.Any(), reviewEvent, "main").Return(&gogithub.Protection{
+				RequiredPullRequestReviews: &gogithub.PullRequestReviewsEnforcement{RequiredApprovingReviewCount: 1},
+			}, nil, nil)
+			mockGithub.EXPECT().ListReviews(gomock.Any(), reviewEvent, prNumber, gomock.Any()).Return([]*gogithub.PullRequestReview{
+				{User: &gogithub.User{Login: utils.Ptr("alice")}, State: utils.Ptr(pkggithub.PullRequestReviewStateApproved)},
+			}, nil, nil)
+			mockGithub.EXPECT().ListLabels(gomock.Any(), gomock.Any(), gomock.Any()).Return([]*gogithub.Label{
+				{Name: github.LabelApproved},
+				{Name: github.LabelReadyForReview},
+				{Name: github.LabelChangesRequired},
+			}, nil, nil).Times(3)
+			mockGithub.EXPECT().AddPRLabels(gomock.Any(), reviewEvent, prNumber, []string{github.LabelApproved}).Return(nil, nil, nil)
+			mockGithub.EXPECT().RemovePRLabel(gomock.Any(), reviewEvent, prNumber, github.LabelReadyForReview).Return(nil, nil)
+			mockGithub.EXPECT().RemovePRLabel(gomock.Any(), reviewEvent, prNumber, github.LabelChangesRequired).Return(nil, nil)
+			mockGithub.EXPECT().PR(gomock.Any(), reviewEvent, prNumber).
+				Return(&gogithub.PullRequest{MergeableState: utils.Ptr(pkggithub.MergeableStateClean)}, nil, nil)
+			mockGithub.EXPECT().MergePRAsync(gomock.Any(), reviewEvent, prNumber, gomock.Any()).
+				Return(&pkggithub.PullRequestMergeAsyncResult{Status: utils.Ptr(pkggithub.MergeAsyncStatusMerged)}, nil, nil)
+
+			svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+			Expect(svc.OnPullRequestReview(ctx, reviewEvent)).To(MatchError(slackErr))
 		})
 	})
 

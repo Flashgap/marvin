@@ -339,7 +339,7 @@ func (s *service) OnPullRequestReview(ctx context.Context, event *gogithub.PullR
 		case strings.EqualFold(event.GetReview().GetState(), pkggithub.PullRequestReviewStateChangesRequested):
 			if config.AutoChangesRequired {
 				var errs error
-				if err := s.notifyChangesRequestedBySlack(ctx, event.GetSender().GetLogin(), pr, pr.GetUser().GetLogin(), config); err != nil {
+				if err := s.notifyAuthorBySlack(ctx, event.GetSender().GetLogin(), "requested changes to", pr, config); err != nil {
 					errs = errors.Join(errs, err)
 				}
 				if err := s.githubService.AddLabel(ctx, event, pr.GetNumber(), github.LabelChangesRequired, github.LabelMatchPrefix); err != nil {
@@ -349,31 +349,13 @@ func (s *service) OnPullRequestReview(ctx context.Context, event *gogithub.PullR
 				return errs
 			}
 		case strings.EqualFold(event.GetReview().GetState(), pkggithub.PullRequestReviewStateApproved):
-			if config.AutoApprove || config.AutoMerge {
-				ok, err := s.githubService.HasEnoughApprovals(ctx, event, pr)
-				if err != nil {
-					return fmt.Errorf("error checking for approval: %w", err)
-				}
-				if !ok {
-					return nil
-				}
-
-				if config.AutoApprove {
-					if err = s.githubService.AddLabel(ctx, event, pr.GetNumber(), github.LabelApproved, github.LabelMatchPrefix); err != nil {
-						return fmt.Errorf("error adding approved label: %w", err)
-					}
-
-					if err = s.githubService.RemoveLabel(ctx, event, pr.GetNumber(), github.LabelReadyForReview); err != nil {
-						return fmt.Errorf("error removing ready for review label: %w", err)
-					}
-
-					if err = s.githubService.RemoveLabel(ctx, event, pr.GetNumber(), github.LabelChangesRequired); err != nil {
-						return fmt.Errorf("error removing changes required label: %w", err)
-					}
-				}
-
-				return s.attemptMerge(ctx, event, pr, config)
+			errs := s.approveAndMerge(ctx, event, pr, config)
+			// The DM comes last: a slow Slack must not use up the time the labels and the merge need.
+			if config.SlackNotifyApproval {
+				errs = errors.Join(errs, s.notifyAuthorBySlack(ctx, event.GetSender().GetLogin(), "approved", pr, config))
 			}
+
+			return errs
 		default:
 			log.Info("Nothing to do for this event")
 		}
@@ -382,6 +364,36 @@ func (s *service) OnPullRequestReview(ctx context.Context, event *gogithub.PullR
 	}
 
 	return nil
+}
+
+func (s *service) approveAndMerge(ctx context.Context, webhook pkggithub.RepoSenderGetter, pr *gogithub.PullRequest, config *GitHubRepositoryConfiguration) error {
+	if !config.AutoApprove && !config.AutoMerge {
+		return nil
+	}
+
+	ok, err := s.githubService.HasEnoughApprovals(ctx, webhook, pr)
+	if err != nil {
+		return fmt.Errorf("error checking for approval: %w", err)
+	}
+	if !ok {
+		return nil
+	}
+
+	if config.AutoApprove {
+		if err = s.githubService.AddLabel(ctx, webhook, pr.GetNumber(), github.LabelApproved, github.LabelMatchPrefix); err != nil {
+			return fmt.Errorf("error adding approved label: %w", err)
+		}
+
+		if err = s.githubService.RemoveLabel(ctx, webhook, pr.GetNumber(), github.LabelReadyForReview); err != nil {
+			return fmt.Errorf("error removing ready for review label: %w", err)
+		}
+
+		if err = s.githubService.RemoveLabel(ctx, webhook, pr.GetNumber(), github.LabelChangesRequired); err != nil {
+			return fmt.Errorf("error removing changes required label: %w", err)
+		}
+	}
+
+	return s.attemptMerge(ctx, webhook, pr, config)
 }
 
 func (s *service) checkAndFormatPR(ctx context.Context, webhook pkggithub.RepoSenderGetter, action string, pr *gogithub.PullRequest, config *GitHubRepositoryConfiguration, silent bool) error {
@@ -1034,19 +1046,22 @@ func (s *service) reviewerLastRequestedChanges(ctx context.Context, webhook pkgg
 	return strings.EqualFold(lastState, pkggithub.PullRequestReviewStateChangesRequested), nil
 }
 
-func (s *service) notifyChangesRequestedBySlack(ctx context.Context, senderLogin string, pr *gogithub.PullRequest, ghLogin string, config *GitHubRepositoryConfiguration) error {
-	if ghLogin != "" {
-		ghLogin = strings.ToLower(ghLogin)
-		slackID, ok := config.GithubToSlack[ghLogin]
-		if !ok {
-			return fmt.Errorf("no slack ID mapping for github user %q", ghLogin)
-		}
+// notifyAuthorBySlack sends the author "<reviewerLogin> <action> your PR #<number>".
+func (s *service) notifyAuthorBySlack(ctx context.Context, reviewerLogin, action string, pr *gogithub.PullRequest, config *GitHubRepositoryConfiguration) error {
+	// in config, keys are in lowercase.
+	ghLogin := strings.ToLower(pr.GetUser().GetLogin())
+	if ghLogin == "" {
+		return nil
+	}
 
-		msg := fmt.Sprintf("%s requested changes to your PR #%d\n%s\n%s", senderLogin, pr.GetNumber(), pr.GetTitle(), pr.GetHTMLURL())
+	slackID, ok := config.GithubToSlack[ghLogin]
+	if !ok {
+		return fmt.Errorf("no slack ID mapping for github user %q", ghLogin)
+	}
 
-		if err := s.slackService.SendDM(ctx, slackID, msg); err != nil {
-			return fmt.Errorf("error sending slack message: %w", err)
-		}
+	msg := fmt.Sprintf("%s %s your PR #%d\n%s\n%s", reviewerLogin, action, pr.GetNumber(), pr.GetTitle(), pr.GetHTMLURL())
+	if err := s.slackService.SendDM(ctx, slackID, msg); err != nil {
+		return fmt.Errorf("error sending slack message: %w", err)
 	}
 
 	return nil

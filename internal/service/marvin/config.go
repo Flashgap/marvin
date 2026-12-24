@@ -58,6 +58,7 @@ type GitHubRepositoryConfiguration struct {
 	AutoAssignee           bool
 	UpdateLinearLink       bool
 	SlackNotify            bool
+	SlackNotifyApproval    bool
 	AutoCapReport          bool
 	RequireAIReview        bool
 	StickyStackReviewers   bool
@@ -139,6 +140,10 @@ func withSlackNotify(c *GitHubRepositoryConfiguration) {
 	c.SlackNotify = true
 }
 
+func withSlackNotifyApproval(c *GitHubRepositoryConfiguration) {
+	c.SlackNotifyApproval = true
+}
+
 func withAutoCapReport(c *GitHubRepositoryConfiguration) {
 	c.AutoCapReport = true
 }
@@ -168,6 +173,7 @@ var configToFunc = map[string]optionFunc{
 	"update_linear_link":     withUpdateLinearLink,
 	"auto_assignee":          withAutoAssignee,
 	"slack_notify":           withSlackNotify,
+	"slack_notify_approval":  withSlackNotifyApproval,
 	"auto_cap_report":        withAutoCapReport,
 	"require_ai_review":      withRequireAIReview,
 }

@@ -132,6 +132,24 @@ var _ = Describe("RepoConfigProvider", func() {
 		Expect(cfg.StickyStackReviewers).To(BeFalse())
 	})
 
+	It("loads the Slack mapping for the slack_notify_approval feature alone", func() {
+		expectListInstalledRepos()
+		mockGithub.EXPECT().
+			GetFileContent(gomock.Any(), gomock.Any(), marvin.RepoConfigFileName, defaultBranch).
+			Return("features: [slack_notify_approval]", &gogithub.Response{}, nil).
+			Times(1)
+
+		githubToSlack := map[string]string{"octocat": "U012345678"}
+		provider := marvin.NewRepoConfigProvider(mockGithub, config.Marvin{MarvinGithubToSlack: githubToSlack})
+		provider.Start(context.Background(), 0)
+
+		cfg, warning := provider.Get(webhook)
+		Expect(warning).To(BeNil())
+		Expect(cfg.SlackNotifyApproval).To(BeTrue())
+		Expect(cfg.SlackNotify).To(BeFalse())
+		Expect(cfg.GithubToSlack).To(Equal(githubToSlack))
+	})
+
 	It("enables RequireAIReview and carries the default AI reviewer logins plus the configured ones", func() {
 		expectListInstalledRepos()
 		mockGithub.EXPECT().
