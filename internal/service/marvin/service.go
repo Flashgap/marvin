@@ -354,8 +354,8 @@ func (s *service) OnPullRequestReview(ctx context.Context, event *gogithub.PullR
 		case strings.EqualFold(event.GetReview().GetState(), pkggithub.PullRequestReviewStateApproved):
 			if config.SlackNotify {
 				// Best effort: a slow or failing Slack must not affect the labels and the merge.
-				go func() { //nolint:gosec,contextcheck // detached context is intentional: the DM may still need to send once the webhook is answered
-					dmCtx, cancel := context.WithTimeout(context.Background(), approvalDMTimeout)
+				go func() {
+					dmCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), approvalDMTimeout)
 					defer cancel()
 
 					if err := s.notifyAuthorBySlack(dmCtx, event.GetSender().GetLogin(), "approved", pr, pr.GetUser().GetLogin(), config); err != nil {
