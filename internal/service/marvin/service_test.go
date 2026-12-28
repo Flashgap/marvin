@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	gogithub "github.com/google/go-github/v90/github"
 	"github.com/google/uuid"
@@ -78,6 +79,7 @@ var _ = Describe("Service tests", func() {
 			},
 			PullRequest: &gogithub.PullRequest{
 				Number: utils.Ptr(prNumber),
+				User:   &gogithub.User{Login: utils.Ptr("octocat")},
 				Base: &gogithub.PullRequestBranch{
 					Ref: branchName,
 				},
@@ -1100,6 +1102,45 @@ blabla
 				Expect(err).ToNot(HaveOccurred())
 			})
 		})
+	})
+
+	Context("Notify approval", func() {
+		const approvalMessage = "alice approved your PR #510\nmy title\nhttps://github.com/acme/test-repo/pull/510"
+
+		reviewEvent := &gogithub.PullRequestReviewEvent{
+			Action: utils.Ptr(pkggithub.EventPullRequestReviewActionSubmitted),
+			Repo:   &gogithub.Repository{Name: utils.Ptr(repoName)},
+			Sender: &gogithub.User{Login: utils.Ptr("alice")},
+			Review: &gogithub.PullRequestReview{State: utils.Ptr(pkggithub.PullRequestReviewStateApproved)},
+			PullRequest: &gogithub.PullRequest{
+				Number:  utils.Ptr(510),
+				Title:   utils.Ptr("my title"),
+				HTMLURL: utils.Ptr("https://github.com/acme/test-repo/pull/510"),
+				User:    &gogithub.User{Login: utils.Ptr("Marvin")},
+			},
+		}
+
+		It("sends the author a DM, without waiting for Slack or returning its error", func(ctx SpecContext) {
+			cfgs := marvin.StaticRepoConfigProvider{
+				repoName: &marvin.GitHubRepositoryConfiguration{
+					SlackNotify:   true,
+					GithubToSlack: map[string]string{"marvin": "U1234W5678"},
+				},
+			}
+			handlerReturned := make(chan struct{})
+			dmSent := make(chan struct{})
+			mockSlack.EXPECT().SendDM(gomock.Any(), "U1234W5678", approvalMessage).
+				DoAndReturn(func(context.Context, string, string) error {
+					defer close(dmSent)
+					<-handlerReturned
+					return errors.New("slack is down")
+				})
+
+			svc = marvin.NewService(githubService, mockJira, mockLinear, mockSlack, cfgs, testPRParserConfig)
+			Expect(svc.OnPullRequestReview(ctx, reviewEvent)).To(Succeed())
+			close(handlerReturned)
+			Eventually(ctx, dmSent).Should(BeClosed())
+		}, SpecTimeout(10*time.Second))
 	})
 
 	Context("Path labels", func() {

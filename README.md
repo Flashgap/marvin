@@ -49,7 +49,7 @@ and a repository with no `.marvin.yaml` has Marvin fully disabled on it.
 | `check_linear_link` | Validates that a Linear issue URL is present and consistent with the title |
 | `check_linear_project` | Validates that the linked Linear issue belongs to a project |
 | `check_changelog` | Validates that the changelog file (`CHANGELOG.md` by default, overridable via `check_changelog.file`) was updated and references the PR number |
-| `slack_notify` | Sends a Slack DM to the reviewer when they are requested |
+| `slack_notify` | Sends a Slack DM to the reviewer when they are requested, and to the PR author each time a review approves their PR |
 | `auto_cap_report` | On merge, creates a Jira task from the Linear issue for capitalization tracking |
 
 ---

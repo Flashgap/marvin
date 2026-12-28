@@ -53,7 +53,8 @@ func (ctrl *Controller) handleGithubRequest(ctx context.Context, req *http.Reque
 }
 
 func (ctrl *Controller) githubHandler(c *gin.Context) {
-	payload, err := ctrl.handleGithubRequest(c, c.Request)
+	// A copy, because gin reuses c once the request is answered and the service can start goroutines.
+	payload, err := ctrl.handleGithubRequest(c.Copy(), c.Request)
 	if ctrl.Error(c, err) {
 		return
 	}
